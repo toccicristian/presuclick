@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presupuestos</title>
+<style>
+  :root {
+    color-scheme: light;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #20242b;
+    background: #f4f6f8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header, main { max-width: 1100px; margin: auto; padding: 18px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  h1 { font-size: 1.5rem; margin: 0 auto 0 0; }
+  h2 { font-size: 1.15rem; margin: 0 0 14px; }
+  section {
+    background: white; border: 1px solid #dce1e7; border-radius: 10px;
+    padding: 18px; margin: 14px 0;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  label { display: block; font-size: .9rem; font-weight: 600; }
+  input, textarea, button {
+    font: inherit; border: 1px solid #c8ced6; border-radius: 6px; padding: 9px;
+  }
+  input, textarea { width: 100%; margin-top: 5px; }
+  textarea { min-height: 82px; resize: vertical; }
+  button { cursor: pointer; background: white; }
+  button:hover { background: #f0f3f6; }
+  button.primary { background: #145db8; border-color: #145db8; color: white; }
+  button.danger { color: #a32121; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 570px; }
+  th, td { padding: 7px; border-bottom: 1px solid #e5e8ec; text-align: left; }
+  th { font-size: .85rem; }
+  td input { min-width: 90px; margin: 0; }
+  td.name input { min-width: 150px; }
+  td.num, th.num { text-align: right; }
+  .row-actions { white-space: nowrap; }
+  .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .metric { padding: 12px; background: #f4f6f8; border-radius: 7px; }
+  .metric span { display: block; color: #535d69; font-size: .88rem; }
+  .metric strong { display: block; margin-top: 4px; font-size: 1.05rem; }
+  .note { color: #535d69; font-size: .88rem; }
+  #status { min-height: 1.4em; color: #a32121; }
+  @media print {
+    body { background: white; }
+    header, main { max-width: none; padding: 0; }
+    section { border: 0; border-radius: 0; padding: 8px 0; margin: 8px 0; }
+    .toolbar, .add-row, .row-actions, #status { display: none !important; }
+    input, textarea { border: 0; padding: 0; }
+    textarea { min-height: 30px; }
+    table { min-width: 0; }
+    td input { min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Presupuestos</h1>
+  <div class="toolbar">
+    <button id="exportJson">Exportar JSON</button>
+    <button id="importButton">Importar JSON</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+    <button id="printButton" class="primary">Imprimir / Guardar PDF</button>
+  </div>
+</header>
+
+<main>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <section>
+    <h2>Datos generales</h2>
+    <div class="grid">
+      <label>Presupuesto para
+        <input id="client" type="text" placeholder="Nombre o entidad">
+      </label>
+      <label>Inicio del trabajo
+        <input id="startDate" type="date">
+      </label>
+      <label>Finalización del trabajo
+        <input id="endDate" type="date">
+      </label>
+    </div>
+    <label style="margin-top:12px">Detalles adicionales
+      <textarea id="details" placeholder="Notas o condiciones"></textarea>
+    </label>
+  </section>
+
+  <section>
+    <h2>Datos de cobro</h2>
+    <p class="note">Los montos incluyen el impuesto indicado en cada fila. Ingrese 0% cuando no corresponda impuesto.</p>
+    <h3>Cash</h3>
+    <div id="cashTable"></div>
+    <button class="add-row" data-add="cash">Añadir cobro Cash</button>
+
+    <h3>Banco</h3>
+    <div id="bankTable"></div>
+    <button class="add-row" data-add="bank">Añadir cobro Banco</button>
+
+    <div class="totals" style="margin-top:12px">
+      <div class="metric"><span>Total Cash</span><strong id="cashTotal"></strong></div>
+      <div class="metric"><span>Total Banco</span><strong id="bankTotal"></strong></div>
+      <div class="metric"><span>Total facturado</span><strong id="billedTotal"></strong></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Datos de facturación</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Concepto</th><th class="num">Neto gravado</th><th class="num">Impuesto</th></tr></thead>
+        <tbody id="billingRows"></tbody>
+      </table>
+    </div>
+    <div class="totals" style="margin-top:12px">
+      <div class="metric"><span>Total facturado</span><strong id="billingBilled"></strong></div>
+      <div class="metric"><span>Total impuesto contenido</span><strong id="billingTax"></strong></div>
+      <div class="metric"><span>Total neto gravado</span><strong id="billingNet"></strong></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Costos gravados</h2>
+    <div id="taxedCostsTable"></div>
+    <button class="add-row" data-add="taxedCosts">Añadir costo gravado</button>
+    <div class="totals" style="margin-top:12px">
+      <div class="metric"><span>Neto gravado</span><strong id="costNetTotal"></strong></div>
+      <div class="metric"><span>Impuesto de costos</span><strong id="costTaxTotal"></strong></div>
+      <div class="metric"><span>Total costos gravados</span><strong id="costGrossTotal"></strong></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Costos no gravados</h2>
+    <div id="untaxedCostsTable"></div>
+    <button class="add-row" data-add="untaxedCosts">Añadir costo no gravado</button>
+    <div class="metric" style="margin-top:12px"><span>Total costos no gravados</span><strong id="untaxedTotal"></strong></div>
+  </section>
+
+  <section>
+    <h2>Impuestos</h2>
+    <p class="note">
+      Los importes positivos son impuestos a pagar; los negativos, importes a favor.
+      Las filas automáticas muestran, por alícuota, el impuesto de los cobros menos
+      el impuesto de los costos. Ingrese los impuestos manuales con el mismo criterio de signo.
+    </p>
+
+    <div id="taxesTable"></div>
+    <button class="add-row" data-add="manualTaxes">Añadir impuesto manual</button>
+    <div class="metric" style="margin-top:12px"><span>Total de impuestos (incluye filas negativas)</span><strong id="taxesTotal"></strong></div>
+  </section>
+
+  <section>
+    <h2>Ganancia calculada</h2>
+    <div class="metric"><span>Resultado</span><strong id="profit"></strong></div>
+    <p class="note">Para la ganancia, si la suma total de impuestos es negativa, se considera 0. Los cobros y costos negativos sí participan en el cálculo.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const VERSION = 1;
+  const state = {
+    general: { client: "", startDate: "", endDate: "", details: "" },
+    cash: [],
+    bank: [],
+    taxedCosts: [],
+    untaxedCosts: [],
+    manualTaxes: []
+  };
+
+  const $ = id => document.getElementById(id);
+  const num = value => {
+    const normalized = String(value ?? "")
+      .trim()
+      .replace(",", ".");
+
+    if (normalized === "") {
+      return 0;
+    }
+
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const money = value => new Intl.NumberFormat("es-AR", {
+    style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(Number.isFinite(value) ? value : 0);
+  const pctKey = rate => Number(rate || 0).toString();
+  const includedTax = (amount, rate) => rate === 0 ? 0 : amount * rate / (100 + rate);
+  const escapeText = value => String(value ?? "");
+
+  function setStatus(message, isError = true) {
+    $("status").textContent = message;
+    $("status").style.color = isError ? "#a32121" : "#176b36";
+  }
+
+  function makeTable(containerId, headers, rows, type) {
+    const container = $(containerId);
+    const table = document.createElement("div");
+    table.className = "table-wrap";
+    const t = document.createElement("table");
+    const thead = document.createElement("thead");
+    const trh = document.createElement("tr");
+    headers.forEach(h => {
+      const th = document.createElement("th");
+      th.textContent = h;
+      trh.appendChild(th);
+    });
+    const actionTh = document.createElement("th");
+    actionTh.textContent = "";
+    trh.appendChild(actionTh);
+    thead.appendChild(trh);
+    t.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    rows.forEach((row, index) => {
+      const tr = document.createElement("tr");
+      const fields = type === "collection" ? ["amount", "rate"]
+        : type === "taxedCost" ? ["name", "net", "rate"]
+        : type === "untaxedCost" ? ["name", "amount"]
+        : ["name", "rate", "amount"];
+
+      fields.forEach(field => {
+        const td = document.createElement("td");
+        if (field === "tax" || field === "total") return;
+
+        if (field === "net" && type === "taxedCost") {
+          const input = document.createElement("input");
+          input.dataset.focusKey = `${containerId}-${index}-${field}`;
+          input.type = "text";
+          input.inputMode = "decimal";
+          input.value = row.net ?? 0;
+          input.setAttribute("aria-label", "Neto gravado");
+
+          input.addEventListener("input", () => {
+            row.net = input.value;
+          });
+
+          input.addEventListener("change", () => {
+            row.net = num(input.value);
+            render();
+          });
+
+          td.appendChild(input);
+          tr.appendChild(td);
+        } else if (field === "name") {
+          td.className = "name";
+          const input = document.createElement("input");
+          input.dataset.focusKey = `${containerId}-${index}-${field}`;
+          input.type = "text"; input.value = row.name ?? "";
+          input.setAttribute("aria-label", "Nombre");
+          input.addEventListener("input", () => { row.name = input.value; });
+          tr.appendChild(td); td.appendChild(input);
+        } else {
+          td.className = "num";
+          const input = document.createElement("input");
+          input.dataset.focusKey = `${containerId}-${index}-${field}`;
+          input.setAttribute(
+            "aria-label",
+            field === "rate" ? "Alícuota" : "Monto"
+          );
+
+          input.type = "text";
+          input.inputMode = "decimal";
+          input.value = row[field] ?? 0;
+
+          input.addEventListener("input", () => {
+            row[field] = input.value;
+          });
+
+          input.addEventListener("change", () => {
+            row[field] = num(input.value);
+            render();
+          });
+
+          td.appendChild(input);
+          tr.appendChild(td);
+        }
+
+        if (type === "taxedCost" && field === "rate") {
+          const tax = num(row.net) * num(row.rate) / 100;
+          const taxTd = document.createElement("td");
+          taxTd.className = "num"; taxTd.textContent = money(tax); tr.appendChild(taxTd);
+          const totalTd = document.createElement("td");
+          totalTd.className = "num"; totalTd.textContent = money(num(row.net) + tax); tr.appendChild(totalTd);
+        }
+      });
+
+      const actionTd = document.createElement("td");
+      actionTd.className = "row-actions";
+      const remove = document.createElement("button");
+      remove.type = "button"; remove.className = "danger"; remove.textContent = "Quitar";
+      remove.addEventListener("click", () => { rows.splice(index, 1); render(); });
+      actionTd.appendChild(remove);
+      tr.appendChild(actionTd);
+      tbody.appendChild(tr);
+    });
+    t.appendChild(tbody);
+    table.appendChild(t);
+    container.replaceChildren(table);
+  }
+
+  function rateTotals(collections) {
+    const byRate = new Map();
+    for (const row of collections) {
+      const rate = num(row.rate);
+      const amount = num(row.amount);
+      const key = pctKey(rate);
+      const current = byRate.get(key) || { rate, amount: 0, net: 0, tax: 0 };
+      current.amount += amount;
+      current.tax += includedTax(amount, rate);
+      current.net += rate === 0 ? amount : amount / (1 + rate / 100);
+      byRate.set(key, current);
+    }
+    return byRate;
+  }
+
+  function allCollections() { return [...state.cash, ...state.bank]; }
+
+  function addRow(group) {
+    const defaults = {
+      cash: { amount: 0, rate: 0 },
+      bank: { amount: 0, rate: 0 },
+      taxedCosts: { name: "", net: 0, rate: 0 },
+      untaxedCosts: { name: "", amount: 0 },
+      manualTaxes: { name: "", rate: 0, amount: 0 }
+    };
+    state[group].push({ ...defaults[group] });
+    render();
+  }
+
+  function render() {
+    const focusedKey = document.activeElement?.dataset?.focusKey;
+    const selectionStart = document.activeElement?.selectionStart;
+    const selectionEnd = document.activeElement?.selectionEnd;
+
+    makeTable(
+      "cashTable",
+      ["Monto (ARS)", "Alícuota (%)"],
+      state.cash,
+      "collection"
+    );
+
+    makeTable(
+      "bankTable",
+      ["Monto (ARS)", "Alícuota (%)"],
+      state.bank,
+      "collection"
+    );
+
+    makeTable(
+      "taxedCostsTable",
+      ["Nombre", "Neto gravado (ARS)", "Alícuota (%)", "Impuesto (ARS)", "Total (ARS)"],
+      state.taxedCosts,
+      "taxedCost"
+    );
+
+    makeTable(
+      "untaxedCostsTable",
+      ["Nombre", "Monto (ARS)"],
+      state.untaxedCosts,
+      "untaxedCost"
+    );
+
+    makeTable(
+      "taxesTable",
+      ["Impuesto", "Alícuota (%)", "Monto (ARS)"],
+      state.manualTaxes,
+      "manualTax"
+    );
+
+    const collectionRates = rateTotals(allCollections());
+    const costTaxByRate = new Map();
+
+    let costNet = 0;
+    let costTax = 0;
+    let costGross = 0;
+
+    state.taxedCosts.forEach(row => {
+      const net = num(row.net);
+      const rate = num(row.rate);
+      const tax = net * rate / 100;
+      const key = pctKey(rate);
+
+      costNet += net;
+      costTax += tax;
+      costGross += net + tax;
+
+      costTaxByRate.set(
+        key,
+        (costTaxByRate.get(key) || 0) + tax
+      );
+    });
+
+    let autoTaxTotal = 0;
+
+    const automaticRows = [...new Set([
+      ...collectionRates.keys(),
+      ...costTaxByRate.keys()
+    ])]
+      .map(key => {
+        const collection = collectionRates.get(key) || {
+          rate: Number(key),
+          tax: 0
+        };
+
+        const amount =
+          collection.tax - (costTaxByRate.get(key) || 0);
+
+        autoTaxTotal += amount;
+
+        return {
+          rate: collection.rate,
+          amount
+        };
+      })
+      .sort((a, b) => a.rate - b.rate);
+
+    const billed = allCollections().reduce(
+      (sum, row) => sum + num(row.amount),
+      0
+    );
+
+    const cashTotal = state.cash.reduce(
+      (sum, row) => sum + num(row.amount),
+      0
+    );
+
+    const bankTotal = state.bank.reduce(
+      (sum, row) => sum + num(row.amount),
+      0
+    );
+
+    const billingTax = [...collectionRates.values()].reduce(
+      (sum, row) => sum + row.tax,
+      0
+    );
+
+    const billingNet = [...collectionRates.values()].reduce(
+      (sum, row) => sum + row.net,
+      0
+    );
+
+    const untaxedTotal = state.untaxedCosts.reduce(
+      (sum, row) => sum + num(row.amount),
+      0
+    );
+
+    const manualTotal = state.manualTaxes.reduce(
+      (sum, row) => sum + num(row.amount),
+      0
+    );
+
+    const taxesTotal = autoTaxTotal + manualTotal;
+
+    const profit =
+      billed -
+      costGross -
+      untaxedTotal -
+      Math.max(0, taxesTotal);
+
+    const billingBody = $("billingRows");
+    billingBody.replaceChildren();
+
+    [...collectionRates.values()]
+      .sort((a, b) => a.rate - b.rate)
+      .forEach(item => {
+        const row = document.createElement("tr");
+        const concept = item.rate === 0
+          ? "Neto gravado 0%"
+          : `Neto gravado ${item.rate}%`;
+
+        [concept, money(item.net), money(item.tax)].forEach(
+          (text, index) => {
+            const cell = document.createElement("td");
+            cell.textContent = text;
+
+            if (index > 0) {
+              cell.className = "num";
+            }
+
+            row.appendChild(cell);
+          }
+        );
+
+        billingBody.appendChild(row);
+      });
+
+    const taxBody = $("taxesTable").querySelector("tbody");
+
+    const automaticTableRows = automaticRows.map(item => {
+      const row = document.createElement("tr");
+
+      const nameCell = document.createElement("td");
+      nameCell.textContent = "Impuesto General";
+
+      const rateCell = document.createElement("td");
+      rateCell.className = "num";
+      rateCell.textContent = `${item.rate}%`;
+
+      const amountCell = document.createElement("td");
+      amountCell.className = "num";
+      amountCell.textContent = money(item.amount);
+
+      row.append(nameCell, rateCell, amountCell);
+      return row;
+    });
+
+    taxBody.prepend(...automaticTableRows);
+
+    $("cashTotal").textContent = money(cashTotal);
+    $("bankTotal").textContent = money(bankTotal);
+    $("billedTotal").textContent = money(billed);
+
+    $("billingBilled").textContent = money(billed);
+    $("billingTax").textContent = money(billingTax);
+    $("billingNet").textContent = money(billingNet);
+
+    $("costNetTotal").textContent = money(costNet);
+    $("costTaxTotal").textContent = money(costTax);
+    $("costGrossTotal").textContent = money(costGross);
+
+    $("untaxedTotal").textContent = money(untaxedTotal);
+    $("taxesTotal").textContent = money(taxesTotal);
+    $("profit").textContent = money(profit);
+
+    if (focusedKey) {
+      const matchingInput = [
+        ...document.querySelectorAll("[data-focus-key]")
+      ].find(input => input.dataset.focusKey === focusedKey);
+
+      if (matchingInput) {
+        matchingInput.focus();
+
+        if (
+          typeof selectionStart === "number" &&
+          typeof matchingInput.setSelectionRange === "function"
+        ) {
+          matchingInput.setSelectionRange(
+            selectionStart,
+            selectionEnd
+          );
+        }
+      }
+    }
+  }
+
+  ["client", "startDate", "endDate", "details"].forEach(id => {
+    $(id).addEventListener("input", () => {
+      const key = { client: "client", startDate: "startDate", endDate: "endDate", details: "details" }[id];
+      state.general[key] = $(id).value;
+    });
+  });
+
+  document.querySelectorAll("[data-add]").forEach(button =>
+    button.addEventListener("click", () => addRow(button.dataset.add))
+  );
+  $("printButton").addEventListener("click", () => window.print());
+
+  $("exportJson").addEventListener("click", () => {
+    const payload = { format: "presupuesto", version: VERSION, ...state };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "presupuesto.json"; a.click();
+    URL.revokeObjectURL(url);
+    setStatus("JSON exportado.", false);
+  });
+
+  $("importButton").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const validArray = key => Array.isArray(data[key]);
+      if (data.format !== "presupuesto" || data.version !== VERSION ||
+          !data.general || !validArray("cash") || !validArray("bank") ||
+          !validArray("taxedCosts") || !validArray("untaxedCosts") ||
+          !validArray("manualTaxes")) {
+        throw new Error("El archivo no corresponde a esta versión de la aplicación.");
+      }
+      const next = {
+        general: {
+          client: String(data.general.client ?? ""),
+          startDate: String(data.general.startDate ?? ""),
+          endDate: String(data.general.endDate ?? ""),
+          details: String(data.general.details ?? "")
+        },
+        cash: data.cash.map(r => ({ amount: num(r.amount), rate: num(r.rate) })),
+        bank: data.bank.map(r => ({ amount: num(r.amount), rate: num(r.rate) })),
+        taxedCosts: data.taxedCosts.map(r => ({ name: String(r.name ?? ""), net: num(r.net), rate: num(r.rate) })),
+        untaxedCosts: data.untaxedCosts.map(r => ({ name: String(r.name ?? ""), amount: num(r.amount) })),
+        manualTaxes: data.manualTaxes.map(r => ({ name: String(r.name ?? ""), rate: num(r.rate), amount: num(r.amount) }))
+      };
+      Object.assign(state, next);
+      $("client").value = state.general.client;
+      $("startDate").value = state.general.startDate;
+      $("endDate").value = state.general.endDate;
+      $("details").value = state.general.details;
+      render();
+      setStatus("Presupuesto importado correctamente.", false);
+    } catch (error) {
+      setStatus(`No se importó el archivo. ${error.message}`);
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
